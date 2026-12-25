@@ -243,16 +243,26 @@ def live_mandi_prices(question):
 
     crop = next((c for c in CROPS if c in question.lower()), "Tomato")
     try:
-        data = requests.get(
-            "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070",
-            params={
-                "api-key": key,
-                "format": "json",
-                "limit": 10,
-                "filters[commodity]": crop.title(),
-            },
-            timeout=20,
-        ).json()
+        # Govt API is slow: wait up to 60s and retry once
+        data = None
+        last_error = None
+        for _ in range(2):
+            try:
+                data = requests.get(
+                    "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070",
+                    params={
+                        "api-key": key,
+                        "format": "json",
+                        "limit": 10,
+                        "filters[commodity]": crop.title(),
+                    },
+                    timeout=60,
+                ).json()
+                break
+            except Exception as e:
+                last_error = e
+        if data is None:
+            return f"Live prices failed (govt server slow, try again): {last_error}"
         if data.get("status") == "error" or "records" not in data:
             return f"Live prices failed: {str(data)[:300]}"
         records = data.get("records") or []

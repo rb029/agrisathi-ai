@@ -230,6 +230,45 @@ def get_weather(city):
         return f"Weather failed: {e}"
 
 
+CROPS = ["tomato", "potato", "onion", "wheat", "paddy", "rice", "maize",
+         "soybean", "cotton", "mustard", "chilli", "garlic", "banana"]
+
+
+def live_mandi_prices(question):
+    """Today's mandi prices from data.gov.in Agmarknet (free API key)."""
+    key = get_secret("DATA_GOV_API_KEY")
+    if not key:
+        return None
+    import requests
+
+    crop = next((c for c in CROPS if c in question.lower()), "Tomato")
+    try:
+        data = requests.get(
+            "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070",
+            params={
+                "api-key": key,
+                "format": "json",
+                "limit": 10,
+                "filters[commodity]": crop.title(),
+            },
+            timeout=20,
+        ).json()
+        records = data.get("records") or []
+        if not records:
+            return f"No live {crop} prices reported today. Try another crop."
+        lines = [f"Live {crop.title()} mandi prices (Agmarknet, Govt of India):"]
+        for r in records[:8]:
+            lines.append(
+                f"- {r.get('market')}, {r.get('district')}, {r.get('state')}: "
+                f"Rs {r.get('modal_price')}/quintal "
+                f"(min {r.get('min_price')}, max {r.get('max_price')}, {r.get('arrival_date')})"
+            )
+        lines.append("Confirm at your mandi before selling.")
+        return "\n".join(lines)
+    except Exception:
+        return None
+
+
 def speak_answer(text):
     """Answer -> voice with gTTS (free). Hindi if the answer is in Hindi."""
     try:
@@ -250,6 +289,9 @@ def answer_question(question, photo=None, city=""):
     intent = route(question, has_photo=photo is not None)
 
     if intent == "price":
+        live = live_mandi_prices(question)
+        if live:
+            return live, intent, []
         rows = sample_prices()
         lines = [f"- {r['crop']} at {r['mandi']}: Rs {r['price_per_quintal']}/quintal ({r['date']})" for r in rows]
         return "Sample mandi prices (demo data, not live):\n" + "\n".join(lines), intent, []

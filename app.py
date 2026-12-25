@@ -180,7 +180,57 @@ def transcribe_voice(audio_bytes):
         return None, f"Voice failed: {e}"
 
 
-def answer_question(question, photo=None):
+def get_weather(city):
+    """Live weather from Open-Meteo (free, no API key needed)."""
+    import requests
+
+    try:
+        geo = requests.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": city, "count": 1, "country_code": "IN"},
+            timeout=15,
+        ).json()
+        results = geo.get("results") or []
+        if not results:
+            return f"Could not find city '{city}'. Check the spelling."
+        place = results[0]
+        forecast = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": place["latitude"],
+                "longitude": place["longitude"],
+                "current": "temperature_2m,relative_humidity_2m,precipitation",
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max",
+                "forecast_days": 3,
+                "timezone": "Asia/Kolkata",
+            },
+            timeout=15,
+        ).json()
+        current = forecast["current"]
+        daily = forecast["daily"]
+        lines = [
+            f"Weather for {place['name']}, {place.get('admin1', '')}:",
+            f"Now: {current['temperature_2m']}°C, humidity {current['relative_humidity_2m']}%",
+        ]
+        labels = ["Today", "Tomorrow", "Day after"]
+        for i in range(3):
+            lines.append(
+                f"- {labels[i]} ({daily['time'][i]}): "
+                f"{daily['temperature_2m_min'][i]}-{daily['temperature_2m_max'][i]}°C, "
+                f"rain chance {daily['precipitation_probability_max'][i]}%, "
+                f"rain {daily['precipitation_sum'][i]} mm"
+            )
+        rain_tomorrow = daily["precipitation_probability_max"][1] or 0
+        if rain_tomorrow >= 50:
+            lines.append("Advice: rain likely tomorrow. Avoid spraying; it will wash off.")
+        else:
+            lines.append("Advice: no heavy rain expected tomorrow. Spraying is okay in calm morning/evening hours.")
+        return "\n".join(lines)
+    except Exception as e:
+        return f"Weather failed: {e}"
+
+
+def answer_question(question, photo=None, city=""):
     intent = route(question, has_photo=photo is not None)
 
     if intent == "price":
@@ -189,8 +239,9 @@ def answer_question(question, photo=None):
         return "Sample mandi prices (demo data, not live):\n" + "\n".join(lines), intent, []
 
     if intent == "weather":
-        return ("Weather agent is Week 4. For now: check tomorrow's forecast before spraying; "
-                "avoid spraying if rain is expected within 24 hours."), intent, []
+        if not city.strip():
+            return "Type your city/village name in the city box above, then ask again.", intent, []
+        return get_weather(city.strip()), intent, []
 
     # Photo route: first let Gemini SEE the crop, then search knowledge
     # using what it saw (crop name + symptoms), not just the typed question.
@@ -244,6 +295,7 @@ st.set_page_config(page_title="AgriSathi AI", page_icon="🌱")
 st.title("🌱 AgriSathi AI")
 st.caption("Multimodal Agentic RAG for Farmers - starter version")
 
+city = st.text_input("Your city / village (for weather)", placeholder="e.g. Ludhiana")
 question = st.text_input("Ask a farming question", placeholder="My tomato leaves have yellow spots. What should I do?")
 voice = st.audio_input("Or ask by voice (Hindi or English)")
 photo = st.file_uploader("Or upload a crop photo", type=["jpg", "jpeg", "png"])
@@ -258,7 +310,7 @@ if st.button("Ask AgriSathi", type="primary") and (question or photo or voice):
         question = transcript
         st.info(f"You asked: {question}")
     with st.spinner("Thinking..."):
-        answer, intent, sources = answer_question(question or "What is wrong with this crop?", photo)
+        answer, intent, sources = answer_question(question or "What is wrong with this crop?", photo, city)
     st.write(answer)
     st.caption(f"Route used: {intent}")
     if sources:

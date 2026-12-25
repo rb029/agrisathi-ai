@@ -36,7 +36,67 @@ def route(question, has_photo=False):
     return "knowledge"
 
 
-# ---------- Knowledge search (simple keyword RAG starter) ----------
+# ---------- Knowledge search (real RAG: Gemini embeddings) ----------
+EMBED_MODEL = "gemini-embedding-001"
+
+
+def embed_texts(texts, task_type):
+    """Text -> vectors with Gemini embeddings. Returns None if unavailable."""
+    key = get_secret("GEMINI_API_KEY")
+    if not key:
+        return None
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(
+            api_key=key,
+            http_options=types.HttpOptions(timeout=30000),
+        )
+        result = client.models.embed_content(
+            model=EMBED_MODEL,
+            contents=texts,
+            config=types.EmbedContentConfig(
+                task_type=task_type,
+                output_dimensionality=768,
+            ),
+        )
+        return [e.values for e in result.embeddings]
+    except Exception:
+        return None
+
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = sum(x * x for x in a) ** 0.5
+    norm_b = sum(y * y for y in b) ** 0.5
+    if not norm_a or not norm_b:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
+@st.cache_resource
+def chunk_vectors():
+    """Embed every knowledge chunk once, then reuse for all questions."""
+    chunks = load_chunks()
+    vectors = embed_texts([c["text"] for c in chunks], "RETRIEVAL_DOCUMENT")
+    return chunks, vectors
+
+
+def semantic_search(question, top_k=3):
+    chunks, vectors = chunk_vectors()
+    if not vectors:
+        return None
+    query_vectors = embed_texts([question], "RETRIEVAL_QUERY")
+    if not query_vectors:
+        return None
+    scored = sorted(
+        ((cosine(query_vectors[0], v), c) for v, c in zip(vectors, chunks)),
+        key=lambda x: x[0],
+        reverse=True,
+    )
+    return [c for score, c in scored[:top_k] if score > 0.3]
+
 def load_chunks():
     chunks = []
     for path in sorted((BASE / "knowledge").glob("*.md")):
@@ -49,6 +109,10 @@ def load_chunks():
 
 
 def search_knowledge(question, top_k=3):
+    # Real RAG first: meaning-based search. Keyword search is the backup.
+    semantic = semantic_search(question, top_k=top_k)
+    if semantic is not None:
+        return semantic
     words = set(re.findall(r"[a-z]+", question.lower()))
     scored = []
     for chunk in load_chunks():

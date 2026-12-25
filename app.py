@@ -230,6 +230,22 @@ def get_weather(city):
         return f"Weather failed: {e}"
 
 
+def speak_answer(text):
+    """Answer -> voice with gTTS (free). Hindi if the answer is in Hindi."""
+    try:
+        import io
+
+        from gtts import gTTS
+
+        clean = re.sub(r"[*#`]", "", text)[:1200]
+        lang = "hi" if re.search(r"[ऀ-ॿ]", clean) else "en"
+        buffer = io.BytesIO()
+        gTTS(text=clean, lang=lang).write_to_fp(buffer)
+        return buffer.getvalue()
+    except Exception:
+        return None
+
+
 def answer_question(question, photo=None, city=""):
     intent = route(question, has_photo=photo is not None)
 
@@ -312,6 +328,9 @@ if st.button("Ask AgriSathi", type="primary") and (question or photo or voice):
     with st.spinner("Thinking..."):
         answer, intent, sources = answer_question(question or "What is wrong with this crop?", photo, city)
     st.write(answer)
+    audio = speak_answer(answer)
+    if audio:
+        st.audio(audio, format="audio/mp3", autoplay=True)
     st.caption(f"Route used: {intent}")
     if sources:
         st.caption("Sources: " + ", ".join(sources))

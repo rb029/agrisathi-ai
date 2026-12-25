@@ -192,20 +192,40 @@ def answer_question(question, photo=None):
         return ("Weather agent is Week 4. For now: check tomorrow's forecast before spraying; "
                 "avoid spraying if rain is expected within 24 hours."), intent, []
 
-    chunks = search_knowledge(question)
+    # Photo route: first let Gemini SEE the crop, then search knowledge
+    # using what it saw (crop name + symptoms), not just the typed question.
+    photo_description = ""
+    if photo is not None:
+        photo_description = ask_gemini(
+            "Look at this crop photo. In 2-3 short lines, name the crop and "
+            "describe visible symptoms (leaf colour, spots, drying, insects). "
+            "Only describe what you see, do not give advice yet.",
+            image_bytes=photo.getvalue(),
+            image_type=photo.type,
+        ) or ""
+
+    search_text = (question + " " + photo_description).strip()
+    chunks = search_knowledge(search_text)
     context = "\n\n".join(c["text"] for c in chunks)
     sources = sorted({c["source"] for c in chunks})
 
     prompt = (
         "You are AgriSathi, a farming helper for Indian farmers. "
         "Answer in simple language, in the same language as the question. "
-        "Use only the knowledge below. If it does not answer the question, say so. "
+        "Use the knowledge below for advice. "
         "Never invent a pesticide dose; tell the farmer to follow the product label "
         "and local agriculture officer's advice.\n\n"
         f"Knowledge:\n{context}\n\nQuestion: {question}"
     )
     if photo is not None:
-        prompt += "\nThe farmer also uploaded a crop photo. Describe visible symptoms and likely cause."
+        prompt += (
+            f"\nThe farmer uploaded a crop photo. What the photo shows: {photo_description}\n"
+            "Start by telling the farmer what crop and symptoms you see in the photo. "
+            "Then give advice from the knowledge if it matches. If the knowledge does "
+            "not cover this crop or problem, still describe the symptoms and likely "
+            "cause carefully, say the knowledge base does not cover it yet, and advise "
+            "confirming with the local agriculture officer."
+        )
 
     ai_answer = ask_gemini(
         prompt,

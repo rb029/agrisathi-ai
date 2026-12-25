@@ -238,7 +238,7 @@ def live_mandi_prices(question):
     """Today's mandi prices from data.gov.in Agmarknet (free API key)."""
     key = get_secret("DATA_GOV_API_KEY")
     if not key:
-        return None
+        return "Live prices: DATA_GOV_API_KEY not found in secrets."
     import requests
 
     crop = next((c for c in CROPS if c in question.lower()), "Tomato")
@@ -253,6 +253,8 @@ def live_mandi_prices(question):
             },
             timeout=20,
         ).json()
+        if data.get("status") == "error" or "records" not in data:
+            return f"Live prices failed: {str(data)[:300]}"
         records = data.get("records") or []
         if not records:
             return f"No live {crop} prices reported today. Try another crop."
@@ -265,8 +267,8 @@ def live_mandi_prices(question):
             )
         lines.append("Confirm at your mandi before selling.")
         return "\n".join(lines)
-    except Exception:
-        return None
+    except Exception as e:
+        return f"Live prices failed: {e}"
 
 
 def speak_answer(text):

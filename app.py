@@ -75,7 +75,11 @@ def ask_gemini(prompt, image_bytes=None, image_type="image/jpeg"):
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=key)
+        # 30-second timeout so a busy model never hangs the app forever
+        client = genai.Client(
+            api_key=key,
+            http_options=types.HttpOptions(timeout=30000),
+        )
         contents = [prompt]
         if image_bytes:
             contents.append(types.Part.from_bytes(data=image_bytes, mime_type=image_type))
@@ -86,9 +90,9 @@ def ask_gemini(prompt, image_bytes=None, image_type="image/jpeg"):
                 response = client.models.generate_content(model=model, contents=contents)
                 return response.text
             except Exception as e:
+                # Busy, slow or failed: try the lighter model next
                 last_error = e
-                if "503" not in str(e) and "UNAVAILABLE" not in str(e):
-                    break
+                continue
         return f"(Gemini call failed: {last_error})"
     except Exception as e:  # keep the demo alive if the API fails
         return f"(Gemini call failed: {e})"

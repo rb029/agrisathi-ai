@@ -1,0 +1,4 @@
+sentence-transformers
+faster-whisper
+piper-tts
+ollama

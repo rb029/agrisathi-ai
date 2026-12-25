@@ -262,7 +262,7 @@ def live_mandi_prices(question):
             except Exception as e:
                 last_error = e
         if data is None:
-            return f"Live prices failed (govt server slow, try again): {last_error}"
+            return None  # govt server down: caller shows sample prices
         if data.get("status") == "error" or "records" not in data:
             return f"Live prices failed: {str(data)[:300]}"
         records = data.get("records") or []
@@ -306,7 +306,8 @@ def answer_question(question, photo=None, city=""):
             return live, intent, []
         rows = sample_prices()
         lines = [f"- {r['crop']} at {r['mandi']}: Rs {r['price_per_quintal']}/quintal ({r['date']})" for r in rows]
-        return "Sample mandi prices (demo data, not live):\n" + "\n".join(lines), intent, []
+        return ("Live mandi server is not responding right now, showing sample prices (demo data):\n"
+                + "\n".join(lines)), intent, []
 
     if intent == "weather":
         if not city.strip():
